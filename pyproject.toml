@@ -1,19 +1,19 @@
 [project]
 name = "hat-gateway"
-version = "0.6.48"
+version = "0.6.49"
 description = "Hat gateway"
 readme = "README.rst"
 requires-python = ">=3.10"
-license = {text = "Apache-2.0"}
+license = "Apache-2.0"
 dependencies = [
     "appdirs ~=1.4.4",
-    "hat-aio ~=0.7.13",
-    "hat-drivers ~=0.10.9",
-    "hat-event ~=0.9.44",
-    "hat-json ~=0.6.8",
-    "hat-monitor ~=0.8.23",
-    "hat-sbs ~=0.7.6",
-    "hat-util ~=0.6.22",
+    "hat-aio ~=0.7.15",
+    "hat-drivers ~=0.10.15",
+    "hat-event ~=0.9.49",
+    "hat-json ~=0.6.9",
+    "hat-monitor ~=0.8.24",
+    "hat-sbs ~=0.7.7",
+    "hat-util ~=0.6.25",
 ]
 
 [project.scripts]
@@ -27,18 +27,18 @@ Documentation = "http://hat-gateway.hat-open.com"
 [dependency-groups]
 run = [
     "appdirs ~=1.4.4",
-    "hat-aio ~=0.7.13",
-    "hat-drivers ~=0.10.9",
-    "hat-event ~=0.9.44",
-    "hat-json ~=0.6.8",
-    "hat-monitor ~=0.8.23",
-    "hat-sbs ~=0.7.6",
-    "hat-util ~=0.6.22",
+    "hat-aio ~=0.7.15",
+    "hat-drivers ~=0.10.15",
+    "hat-event ~=0.9.49",
+    "hat-json ~=0.6.9",
+    "hat-monitor ~=0.8.24",
+    "hat-sbs ~=0.7.7",
+    "hat-util ~=0.6.25",
 ]
 build = [
-    "hat-doit ~=0.16.4",
-    "hat-json ~=0.6.8",
-    "hat-sbs ~=0.7.6",
+    "hat-doit ~=0.17.1",
+    "hat-json ~=0.6.9",
+    "hat-sbs ~=0.7.7",
 ]
 dev = [
     {include-group = "run"},
@@ -49,7 +49,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["hat-doit ~=0.16.4"]
+requires = ["hat-doit ~=0.17.1"]
 build-backend = "hat.doit.pep517"
 
 [tool.pytest.ini_options]
