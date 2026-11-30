@@ -1,0 +1,547 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "hat-gateway://tls.yaml"
+$defs:
+    master:
+        type: object
+        required:
+            - name
+            - port
+            - reconnect_delay
+            - remote_devices
+        properties:
+            name:
+                type: string
+            port:
+                type: string
+            reconnect_delay:
+                type: number
+            remote_devices:
+                type: array
+                items:
+                    type: object
+                    required:
+                        - address
+                        - response_timeout
+                        - status_delay
+                        - reconnect_delay
+                        - time_sync_delay
+                    properties:
+                        address:
+                            type: integer
+                        response_timeout:
+                            type: number
+                        status_delay:
+                            type: integer
+                        reconnect_delay:
+                            type: number
+                        time_sync_delay:
+                            type: number
+    events:
+        master:
+            gateway:
+                status:
+                    $ref: "hat-gateway://tls.yaml#/$defs/messages/status"
+                error:
+                    $ref: "hat-gateway://tls.yaml#/$defs/messages/error"
+                data:
+                    $ref: "hat-gateway://tls.yaml#/$defs/messages/data"
+            system:
+                enable:
+                    $ref: "hat-gateway://tls.yaml#/$defs/messages/enable"
+                command:
+                    $ref: "hat-gateway://tls.yaml#/$defs/messages/command"
+    messages:
+        enable:
+            type: boolean
+        status:
+            enum:
+                - CONNECTING
+                - CONNECTED
+                - DISCONNECTED
+        error:
+            type: object
+            required:
+                - type
+                - error
+            properties:
+                session_id:
+                    type: integer
+            oneOf:
+                - $ref: "hat-gateway://tls.yaml#/$defs/errors/error"
+                - $ref: "hat-gateway://tls.yaml#/$defs/errors/additional_error"
+                - $ref: "hat-gateway://tls.yaml#/$defs/errors/non_displayable_vms"
+                - $ref: "hat-gateway://tls.yaml#/$defs/errors/defective_lamps"
+        data:
+            type: object
+            required:
+                - type
+                - data
+            properties:
+                session_id:
+                    type: integer
+            oneOf:
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/operating_parameters"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/air_temperature"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/air_humidity"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/wind_direction"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/peak_wind_direction"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/average_wind_speed"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/max_wind_speed"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/brightness"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/melting_point"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/operating_mode"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/sign_brightness"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/setting_status"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/controller_status_v1"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/picture_sequence_setting"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/luxmeter_intensity"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/vms_configuration_version"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/door_contact"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/status_report"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/static_device_characteristics"
+                - $ref: "hat-gateway://tls.yaml#/$defs/data/other"
+        command:
+            type: object
+            required:
+                - session_id
+                - type
+                - command
+            properties:
+                session_id:
+                    type: integer
+            oneOf:
+                - $ref: "hat-gateway://tls.yaml#/$defs/commands/time_synchronisation"
+                - $ref: "hat-gateway://tls.yaml#/$defs/commands/static_device_characteristics"
+                - $ref: "hat-gateway://tls.yaml#/$defs/commands/operating_parameters"
+                - $ref: "hat-gateway://tls.yaml#/$defs/commands/setting_status"
+    errors:
+        error:
+            properties:
+                type:
+                    const: ERROR_MESSAGE
+                error:
+                    type: object
+                    required:
+                        - manufacturer_code
+                        - ioc_error
+                        - cm_error
+                        - projection_error
+                        - passive
+                    properties:
+                        manufacturer_code:
+                            type: integer
+                        ioc_error:
+                            type: boolean
+                        cm_error:
+                            type: boolean
+                        projection_error:
+                            type: boolean
+                        passive:
+                            type: boolean
+        additional_error:
+            properties:
+                type:
+                    const: ADDITIONAL_ERROR_MESSAGE
+                error:
+                    type: object
+                    required:
+                        - manufacturer_code
+                        - error
+                        - manufacturer_error
+                    properties:
+                        manufacturer_code:
+                            type: integer
+                        error:
+                            type: array
+                            items:
+                                type: integer
+                                description: |
+                                    byte array of length 4
+                        manufacturer_error:
+                            type: array
+                            items:
+                                type: integer
+                                description: |
+                                    byte array
+
+        non_displayable_vms:
+            properties:
+                type:
+                    const: NON_DISPLAYABLE_VMS
+                error:
+                    type: array
+                    items:
+                        type: integer
+                    description: |
+                        array of non-displayable vms sign codes
+        defective_lamps:
+            properties:
+                type:
+                    const: DEFECTIVE_LAMPS
+                error:
+                    type: object
+                    required:
+                        - defective_main_lamps
+                        - defective_additional_lamps
+                    properties:
+                        defective_main_lamps:
+                            type: array
+                            items:
+                                type: boolean
+                        defective_additional_lamps:
+                            type: array
+                            items:
+                                type: boolean
+    data:
+        operating_parameters:
+            properties:
+                type:
+                    const: OPERATING_PARAMETERS
+                data:
+                    type: object
+                    required:
+                        - acquisition_period_length
+                        - transmission_procedure
+                    properties:
+                        acquisition_period_length:
+                            type: integer
+                        transmission_procedure:
+                            enum:
+                                - REQUEST
+                                - PERIODIC
+        air_temperature:
+            properties:
+                type:
+                    const: AIR_TEMPERATURE
+                data:
+                    type: number
+                    description: |
+                        range [-30, 60] with resolution of 0.1
+        air_humidity:
+            properties:
+                type:
+                    const: AIR_HUMIDITY
+                data:
+                    type: integer
+                    description: |
+                        range [10, 100]
+        wind_direction:
+            properties:
+                type:
+                    const: WIND_DIRECTION
+                data:
+                    type: integer
+                    description: |
+                        range [0, 359]
+        peak_wind_direction:
+            properties:
+                type:
+                    const: PEAK_WIND_DIRECTION
+                data:
+                    type: integer
+                    description: |
+                        range [0, 359]
+        average_wind_speed:
+            properties:
+                type:
+                    const: AVERAGE_WIND_SPEED
+                data:
+                    type: number
+                    description: |
+                        range [0, 60] with resolution of 0.1
+        max_wind_speed:
+            properties:
+                type:
+                    const: MAX_WIND_SPEED
+                data:
+                    type: number
+                    description: |
+                        range [0, 60] with resolution of 0.1
+        brightness:
+            properties:
+                type:
+                    const: BRIGHTNESS
+                data:
+                    type: integer
+                    description: |
+                        range [0, 60000]
+        melting_point:
+            properties:
+                type:
+                    const: MELTING_POINT
+                data:
+                    type: number
+                    description: |
+                        range [-30, 60] with resolution of 0.1
+        operating_mode:
+            properties:
+                type:
+                    const: OPERATING_MODE
+                data:
+                    type: integer
+        sign_brightness:
+            properties:
+                type:
+                    const: SIGN_BRIGHTNESS
+                data:
+                    type: object
+                    required:
+                        - value
+                        - automatic
+                        - messages
+                    properties:
+                        value:
+                            type: integer
+                        automatic:
+                            type: boolean
+                        messages:
+                            type: boolean
+        setting_status:
+            properties:
+                type:
+                    const: SETTING_STATUS
+                data:
+                    $ref: "hat-gateway://tls.yaml#/$defs/commands/setting_status/properties/command"
+        controller_status_v1:
+            properties:
+                type:
+                    const: CONTROLLER_STATUS_V1
+                data:
+                    type: object
+                    required:
+                        - controller
+                        - comm_error
+                        - conf_error
+                        - drivers
+                    properties:
+                        controller:
+                            type: integer
+                        comm_error:
+                            type: boolean
+                        conf_error:
+                            type: boolean
+                        drivers:
+                            type: array
+                            items:
+                                type: object
+                                required:
+                                    - comm_error
+                                    - transistor_error
+                                    - led_errors
+                                properties:
+                                    comm_error:
+                                        type: boolean
+                                    transistor_error:
+                                        type: boolean
+                                    led_errors:
+                                        type: array
+                                        items:
+                                            type: integer
+        picture_sequence_setting:
+            properties:
+                type:
+                    const: PICTURE_SEQUENCE_SETTING
+                data:
+                    type: object
+                    required:
+                        - "on"
+                        - sequence
+                    properties:
+                        "on":
+                            type: boolean
+                        sequence:
+                            type: array
+                            items:
+                                type: object
+                                required:
+                                    - picture
+                                    - duration
+                                properties:
+                                    picture:
+                                        oneOf:
+                                            - type:
+                                                integer
+                                            - type: array
+                                              items:
+                                                  type: integer
+                                    duration:
+                                        type: integer
+        luxmeter_intensity:
+            properties:
+                type:
+                    const: LUXMETER_INTENSITY
+                data:
+                    type: array
+                    items:
+                        type: integer
+        vms_configuration_version:
+            properties:
+                type:
+                    const: VMS_CONFIGURATION_VERSION
+                data:
+                    type: integer
+        door_contact:
+            properties:
+                type:
+                    const: DOOR_CONTACT
+                data:
+                    type: integer
+        status_report:
+            properties:
+                type:
+                    const: STATUS_REPORT
+                data:
+                    type: object
+                    required:
+                        - state
+                        - manufacturer_code
+                    properties:
+                        state:
+                            type: integer
+                        manufacturer_code:
+                            type: integer
+
+        static_device_characteristics:
+            properties:
+                type:
+                    const: STATIC_DEVICE_CHARACTERISTICS
+                data:
+                    type: object
+                    required:
+                        - manufacturer_code
+                        - device_identification
+                    properties:
+                        manufacturer_code:
+                            type: integer
+                        device_identification:
+                            type: array
+                            items:
+                                type: integer
+        other:
+            properties:
+                type:
+                    const: OTHER
+                data:
+                    type: string
+    commands:
+        time_synchronisation:
+            properties:
+                type:
+                    const: TIME_SYNCHRONISATION
+                command:
+                    type: object
+                    required:
+                        - summer_time
+                        - hour
+                        - minute
+                        - second
+                        - day
+                        - month
+                        - year
+                        - day_of_week
+                    properties:
+                        summer_time:
+                            type: boolean
+                        hour:
+                            type: integer
+                        minute:
+                            type: integer
+                        second:
+                            type: integer
+                        day:
+                            type: integer
+                        month:
+                            type: integer
+                        year:
+                            type: integer
+                        day_of_week:
+                            type: integer
+        static_device_characteristics:
+            properties:
+                type:
+                    const: STATIC_DEVICE_CHARACTERISTICS
+                command:
+                    type: "null"
+        operating_parameters:
+            properties:
+                type:
+                    const: OPERATING_PARAMETERS
+                command:
+                    oneOf:
+                        - type: object
+                          required:
+                              - acquisition_period_seconds
+                              - transmission_procedure
+                          properties:
+                              acquisition_period_seconds:
+                                  type: integer
+                              transmission_procedure:
+                                  type: integer
+                        - type: object
+                          required:
+                              - local_automatics_enabled
+                              - local_automatics_parameters
+                          properties:
+                              local_automatics_enabled:
+                                  type: boolean
+                              local_automatics_parameters:
+                                  type: array
+                                  items:
+                                      type: integer
+        setting_status:
+            properties:
+                type:
+                    const: SETTING_STATUS
+                command:
+                    type: object
+                    required:
+                        - display_principle
+                        - setting_code
+                        - function
+                        - component_statuses
+                    properties:
+                        display_principle:
+                            $ref: "hat-gateway://tls.yaml#/$defs/common/display_principle"
+                        setting_code:
+                            type: integer
+                        function:
+                            $ref: "hat-gateway://tls.yaml#/$defs/common/function"
+                        component_statuses:
+                            oneOf:
+                                - type: array
+                                  items:
+                                      type: integer
+                                - type: array
+                                  items:
+                                      type: array
+                                      description: |
+                                          array of tuples (integer, function)
+    common:
+        function:
+            type: object
+            required:
+                - type
+                - status_error
+                - status_not_terminated
+                - indication_time
+            properties:
+                type:
+                    enum:
+                        - "OFF"
+                        - "ON"
+                        - INDICATE
+                status_error:
+                    type: boolean
+                status_not_terminated:
+                    type: boolean
+                indication_time:
+                    type: integer
+        display_principle:
+            enum:
+                - A
+                - B
+                - C
+                - D
+                - E
+                - CLUSTER
+                - ERROR
