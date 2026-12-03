@@ -10,6 +10,8 @@ from hat import util
 from hat.drivers import net
 from hat.drivers import tls
 from hat.drivers.tls import fg3
+from hat.drivers.tls import fg4
+from hat.drivers.tls import fg254
 import hat.event.common
 
 from hat.gateway.devices.tls.master import info
@@ -69,7 +71,6 @@ def get_conf(port,
              remote_addresses=[],
              response_timeout=0.1,
              status_delay=1,
-             time_sync_delay=60,
              reconnect_delay=0.01):
 
     return {
@@ -80,8 +81,7 @@ def get_conf(port,
         'remote_devices': [{'address': address,
                             'response_timeout': response_timeout,
                             'status_delay': status_delay,
-                            'reconnect_delay': reconnect_delay,
-                            'time_sync_delay': time_sync_delay}
+                            'reconnect_delay': reconnect_delay}
                            for address in remote_addresses]}
 
 
@@ -117,16 +117,6 @@ async def wait_remote_device_connected_event(event_queue, address):
             break
 
 
-def assert_status_event(event, status, address=None):
-    if address is None:
-        assert event.type == (*event_type_prefix, 'gateway', 'status')
-    else:
-        assert event.type == (*event_type_prefix, 'gateway', 'remote_device',
-                              str(address), 'status')
-    assert event.source_timestamp is None
-    assert event.payload.data == status
-
-
 def encode_res_msg(function_group, identifier, dts, job_number=0, node=0):
     msg = tls.ResMsg(function_group=function_group,
                      identifier=identifier,
@@ -139,6 +129,23 @@ def encode_res_msg(function_group, identifier, dts, job_number=0, node=0):
                         addresses=[],
                         data=tls.encode_general_msg(general_msg))
     return tls.encode_packet(packet)
+
+
+def decode_req_msg(data_bytes):
+    packet = tls.decode_packet(data_bytes)
+    general_msg = tls.decode_general_msg(packet.data)
+    assert len(general_msg.msgs) == 1
+    return general_msg.msgs[0]
+
+
+def assert_status_event(event, status, address=None):
+    if address is None:
+        assert event.type == (*event_type_prefix, 'gateway', 'status')
+    else:
+        assert event.type == (*event_type_prefix, 'gateway', 'remote_device',
+                              str(address), 'status')
+    assert event.source_timestamp is None
+    assert event.payload.data == status
 
 
 def assert_data_event(event, address, function_group, dt_channel, data_type,
@@ -182,6 +189,18 @@ def create_enable_event(address, enable):
     return create_event((*event_type_prefix, 'system', 'remote_device',
                          str(address), 'enable'),
                         enable)
+
+
+def create_command_event(address, function_group, dt_channel, session_id,
+                         command_type, command):
+    payload = {'session_id': session_id,
+               'type': command_type,
+               'command': command}
+
+    return create_event((*event_type_prefix, 'system', 'remote_device',
+                         str(address), 'command', str(function_group),
+                         str(dt_channel)),
+                        payload)
 
 
 async def create_device(conf, eventer_client):
@@ -557,7 +576,7 @@ async def test_data_multiple_dts(port):
     await eventer_client.async_close()
 
 
-@pytest.mark.parametrize('dt_type, dt_error, event_error_type, event_error', [
+@pytest.mark.parametrize('dt_type, dt_data, event_error_type, event_error', [
     (fg3.DataType.ERROR,
      fg3.ErrorData(manufacturer_code=7,
                    ioc_error=True,
@@ -579,7 +598,7 @@ async def test_data_multiple_dts(port):
       'error': [1, 2, 3, 4],
       'manufacturer_error': [5, 6]}),
 ])
-async def test_error(port, dt_type, dt_error, event_error_type, event_error):
+async def test_error(port, dt_type, dt_data, event_error_type, event_error):
     address = 1
     function_group = 3
     dt_channel = 5
@@ -604,7 +623,7 @@ async def test_error(port, dt_type, dt_error, event_error_type, event_error):
 
     dt = tls.DT(channel=dt_channel,
                 type=dt_type.value,
-                data=fg3.encode(dt_error))
+                data=fg3.encode(dt_data))
     await conn.send(encode_res_msg(function_group=function_group,
                                    identifier=tls.ResIdentifier.ERROR_MESSAGE,
                                    dts=[dt]))
@@ -612,6 +631,109 @@ async def test_error(port, dt_type, dt_error, event_error_type, event_error):
     event = await event_queue.get()
     assert_error_event(event, address, function_group, dt_channel,
                        event_error_type, event_error)
+
+    assert event_queue.empty()
+
+    await device.async_close()
+    await slave.async_close()
+    await eventer_client.async_close()
+
+
+@pytest.mark.parametrize(
+    'function_group, event_command_type, event_command, dt_type, dt_data', [
+        (254,
+         'TIME_SYNCHRONISATION',
+         {'summer_time': False,
+          'hour': 13,
+          'minute': 38,
+          'second': 5,
+          'day': 3,
+          'month': 12,
+          'year': 26,
+          'day_of_week': 4},
+         fg254.DataType.TIME_SYNCHRONISATION,
+         fg254.encode(fg254.TimeSynchronisationData(summer_time=False,
+                                                    hour=13,
+                                                    minute=38,
+                                                    second=5,
+                                                    day=3,
+                                                    month=12,
+                                                    year=26,
+                                                    day_of_week=4))),
+        (254,
+         'STATIC_DEVICE_CHARACTERISTICS',
+         None,
+         fg254.DataType.STATIC_DEVICE_CHARACTERISTICS,
+         b''),
+        (3,
+         'OPERATING_PARAMETERS',
+         {'acquisition_period_seconds': 60,
+          'transmission_procedure': 1},
+         fg3.DataType.OPERATING_PARAMETERS,
+         fg3.encode(fg3.OperatingParametersData(
+             acquisition_period_length=60,
+             transmission_procedure=fg3.TransmissionProcedure.PERIODIC))),
+        (4,
+         'SETTING_STATUS',
+         {'display_principle': 'C',
+          'setting_code': 13,
+          'function': {
+                'type': "ON",
+                'status_error': True,
+                'status_not_terminated': False,
+                'indication_time': 14},
+          'component_statuses': [1, 2, 3]},
+         fg4.DataType.SETTING_STATUS,
+         fg4.encode(fg4.SettingStatusData(
+            display_principle=fg4.DisplayPrinciple.C,
+            setting_code=13,
+            function=fg4.Function(
+                type=fg4.FunctionType.ON,
+                status_error=True,
+                status_not_terminated=False,
+                indication_time=14),
+            component_statuses=[1, 2, 3]))),
+    ])
+async def test_command(port, function_group, event_command_type, event_command,
+                       dt_type, dt_data):
+    address = 1
+    dt_channel = 5
+    session_id = 42
+
+    event_queue = aio.Queue()
+    conn_queue = aio.Queue()
+
+    conf = get_conf(port, remote_addresses=[address])
+
+    def on_query(params):
+        events = [create_enable_event(address, True)]
+        return hat.event.common.QueryResult(events, False)
+
+    eventer_client = EventerClient(event_cb=event_queue.put_nowait,
+                                   query_cb=on_query)
+    slave = await create_slave(conf, [address], conn_cb=conn_queue.put_nowait)
+    device = await create_device(conf, eventer_client)
+
+    await wait_remote_device_connected_event(event_queue, address)
+
+    conn = await conn_queue.get()
+
+    event = create_command_event(address, function_group, dt_channel,
+                                 session_id, event_command_type, event_command)
+    await aio.call(device.process_event, event)
+
+    data, _ = await aio.wait_for(conn.receive(), 0.5)
+    msg = decode_req_msg(data)
+
+    assert isinstance(msg, tls.ReqMsg)
+    assert msg.function_group == function_group
+    assert len(msg.dts) == 1
+    assert msg.job_number
+
+    dt = msg.dts[0]
+    assert dt.channel == dt_channel
+    assert dt.type == dt_type.value
+    assert bytes(dt.data) == dt_data
 
     assert event_queue.empty()
 
