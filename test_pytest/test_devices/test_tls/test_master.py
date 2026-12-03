@@ -1,5 +1,6 @@
 import asyncio
 import itertools
+import math
 
 import pytest
 
@@ -8,6 +9,7 @@ from hat import json
 from hat import util
 from hat.drivers import net
 from hat.drivers import tls
+from hat.drivers.tls import fg3
 import hat.event.common
 
 from hat.gateway.devices.tls.master import info
@@ -105,6 +107,16 @@ async def create_slave(conf, device_addresses=[], link_cb=None, conn_cb=None):
         addr=net.TcpAddress(conf['host'], conf['port']))
 
 
+async def wait_remote_device_connected_event(event_queue, address):
+    event_type = (*event_type_prefix, 'gateway', 'remote_device',
+                  str(address), 'status')
+
+    while True:
+        event = await event_queue.get()
+        if event.type == event_type and event.payload.data == 'CONNECTED':
+            break
+
+
 def assert_status_event(event, status, address=None):
     if address is None:
         assert event.type == (*event_type_prefix, 'gateway', 'status')
@@ -113,6 +125,48 @@ def assert_status_event(event, status, address=None):
                               str(address), 'status')
     assert event.source_timestamp is None
     assert event.payload.data == status
+
+
+def encode_res_msg(function_group, identifier, dts, job_number=0, node=0):
+    msg = tls.ResMsg(function_group=function_group,
+                     identifier=identifier,
+                     job_number=job_number,
+                     dts=dts)
+    general_msg = tls.GeneralMsg(node=node,
+                                 msgs=[msg])
+    packet = tls.Packet(priority=tls.Priority.CLASS_1,
+                        pointer=0,
+                        addresses=[],
+                        data=tls.encode_general_msg(general_msg))
+    return tls.encode_packet(packet)
+
+
+def assert_data_event(event, address, function_group, dt_channel, data_type,
+                      data):
+    assert event.type == (*event_type_prefix, 'gateway', 'remote_device',
+                          str(address), 'data', str(function_group),
+                          str(dt_channel))
+    assert event.source_timestamp is None
+    assert event.payload.data['type'] == data_type
+
+    if isinstance(data, float):
+        assert math.isclose(event.payload.data['data'], data, rel_tol=1e-3)
+    else:
+        assert event.payload.data['data'] == data
+
+    assert 'session_id' not in event.payload.data
+
+
+def assert_error_event(event, address, function_group, dt_channel,
+                       error_type, error):
+    assert event.type == (*event_type_prefix, 'gateway', 'remote_device',
+                          str(address), 'error', str(function_group),
+                          str(dt_channel))
+    assert event.source_timestamp is None
+
+    assert event.payload.data['type'] == error_type
+    assert event.payload.data['error'] == error
+    assert 'session_id' not in event.payload.data
 
 
 def create_event(event_type, payload_data):
@@ -383,6 +437,183 @@ async def test_multiple_remote_devices(port, remotes_count):
 
     assert addresses == set(range(remotes_count))
     assert conn_queue.empty()
+
+    await device.async_close()
+    await slave.async_close()
+    await eventer_client.async_close()
+
+
+@pytest.mark.parametrize('dt_type, dt_data, event_data_type, event_data', [
+    (fg3.DataType.AIR_TEMPERATURE,
+     fg3.AirTemperatureData(value=21.5),
+     'AIR_TEMPERATURE',
+     21.5),
+    (fg3.DataType.AIR_TEMPERATURE,
+     fg3.AirTemperatureData(value=-12.3),
+     'AIR_TEMPERATURE',
+     -12.3),
+    (fg3.DataType.RELATIVE_AIR_HUMIDITY,
+     fg3.RelativeAirHumidityData(value=45),
+     'AIR_HUMIDITY',
+     45),
+    (fg3.DataType.WIND_DIRECTION,
+     fg3.WindDirectionData(value=270),
+     'WIND_DIRECTION',
+     270),
+    (fg3.DataType.WIND_SPEED_AVERAGE,
+     fg3.WindSpeedAverageData(value=3.4),
+     'AVERAGE_WIND_SPEED',
+     3.4),
+    (fg3.DataType.BRIGHTNESS,
+     fg3.BrightnessData(value=1000),
+     'BRIGHTNESS',
+     1000),
+])
+async def test_data(port, dt_type, dt_data, event_data_type, event_data):
+    address = 1
+    function_group = 3
+    dt_channel = 5
+
+    event_queue = aio.Queue()
+    conn_queue = aio.Queue()
+
+    conf = get_conf(port, remote_addresses=[address])
+
+    def on_query(params):
+        events = [create_enable_event(address, True)]
+        return hat.event.common.QueryResult(events, False)
+
+    eventer_client = EventerClient(event_cb=event_queue.put_nowait,
+                                   query_cb=on_query)
+    slave = await create_slave(conf, [address], conn_cb=conn_queue.put_nowait)
+    device = await create_device(conf, eventer_client)
+
+    await wait_remote_device_connected_event(event_queue, address)
+
+    conn = await conn_queue.get()
+
+    dt = tls.DT(channel=dt_channel,
+                type=dt_type.value,
+                data=fg3.encode(dt_data))
+    await conn.send(encode_res_msg(function_group=function_group,
+                                   identifier=tls.ResIdentifier.RESULT_MESSAGE,
+                                   dts=[dt]))
+
+    event = await event_queue.get()
+    assert_data_event(event, address, function_group, dt_channel,
+                      event_data_type, event_data)
+
+    assert event_queue.empty()
+
+    await device.async_close()
+    await slave.async_close()
+    await eventer_client.async_close()
+
+
+async def test_data_multiple_dts(port):
+    address = 1
+    function_group = 3
+
+    event_queue = aio.Queue()
+    conn_queue = aio.Queue()
+
+    conf = get_conf(port, remote_addresses=[address])
+
+    def on_query(params):
+        events = [create_enable_event(address, True)]
+        return hat.event.common.QueryResult(events, False)
+
+    eventer_client = EventerClient(event_cb=event_queue.put_nowait,
+                                   query_cb=on_query)
+    slave = await create_slave(conf, [address], conn_cb=conn_queue.put_nowait)
+    device = await create_device(conf, eventer_client)
+
+    await wait_remote_device_connected_event(event_queue, address)
+
+    conn = await conn_queue.get()
+
+    dts = [tls.DT(channel=1,
+                  type=fg3.DataType.AIR_TEMPERATURE.value,
+                  data=fg3.encode(fg3.AirTemperatureData(value=21.5))),
+           tls.DT(channel=2,
+                  type=fg3.DataType.RELATIVE_AIR_HUMIDITY.value,
+                  data=fg3.encode(fg3.RelativeAirHumidityData(value=45)))]
+    await conn.send(encode_res_msg(function_group=function_group,
+                                   identifier=tls.ResIdentifier.RESULT_MESSAGE,
+                                   dts=dts))
+
+    events = [await event_queue.get(), await event_queue.get()]
+    events = sorted(events, key=lambda i: i.type)
+
+    assert_data_event(events[0], address, function_group, 1,
+                      'AIR_TEMPERATURE', 21.5)
+    assert_data_event(events[1], address, function_group, 2,
+                      'AIR_HUMIDITY', 45)
+
+    assert event_queue.empty()
+
+    await device.async_close()
+    await slave.async_close()
+    await eventer_client.async_close()
+
+
+@pytest.mark.parametrize('dt_type, dt_error, event_error_type, event_error', [
+    (fg3.DataType.ERROR,
+     fg3.ErrorData(manufacturer_code=7,
+                   ioc_error=True,
+                   cm_error=False,
+                   projection_error=True,
+                   passive=False),
+     'ERROR_MESSAGE',
+     {'manufacturer_code': 7,
+      'ioc_error': True,
+      'cm_error': False,
+      'projection_error': True,
+      'passive': False}),
+    (fg3.DataType.ADDITIONAL_ERROR,
+     fg3.AdditionalErrorData(manufacturer_code=7,
+                             error=b'\x01\x02\x03\x04',
+                             manufacturer_error=b'\x05\x06'),
+     'ADDITIONAL_ERROR_MESSAGE',
+     {'manufacturer_code': 7,
+      'error': [1, 2, 3, 4],
+      'manufacturer_error': [5, 6]}),
+])
+async def test_error(port, dt_type, dt_error, event_error_type, event_error):
+    address = 1
+    function_group = 3
+    dt_channel = 5
+
+    event_queue = aio.Queue()
+    conn_queue = aio.Queue()
+
+    conf = get_conf(port, remote_addresses=[address])
+
+    def on_query(params):
+        events = [create_enable_event(address, True)]
+        return hat.event.common.QueryResult(events, False)
+
+    eventer_client = EventerClient(event_cb=event_queue.put_nowait,
+                                   query_cb=on_query)
+    slave = await create_slave(conf, [address], conn_cb=conn_queue.put_nowait)
+    device = await create_device(conf, eventer_client)
+
+    await wait_remote_device_connected_event(event_queue, address)
+
+    conn = await conn_queue.get()
+
+    dt = tls.DT(channel=dt_channel,
+                type=dt_type.value,
+                data=fg3.encode(dt_error))
+    await conn.send(encode_res_msg(function_group=function_group,
+                                   identifier=tls.ResIdentifier.ERROR_MESSAGE,
+                                   dts=[dt]))
+
+    event = await event_queue.get()
+    assert_error_event(event, address, function_group, dt_channel,
+                       event_error_type, event_error)
+
+    assert event_queue.empty()
 
     await device.async_close()
     await slave.async_close()
