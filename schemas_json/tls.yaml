@@ -12,7 +12,7 @@ $defs:
             name:
                 type: string
             port:
-                type: string
+                type: integer
             reconnect_delay:
                 type: number
             remote_devices:
@@ -24,7 +24,6 @@ $defs:
                         - response_timeout
                         - status_delay
                         - reconnect_delay
-                        - time_sync_delay
                     properties:
                         address:
                             type: integer
@@ -33,8 +32,6 @@ $defs:
                         status_delay:
                             type: integer
                         reconnect_delay:
-                            type: number
-                        time_sync_delay:
                             type: number
     events:
         master:
@@ -118,7 +115,7 @@ $defs:
         error:
             properties:
                 type:
-                    const: ERROR_MESSAGE
+                    const: ERROR
                 error:
                     type: object
                     required:
@@ -141,7 +138,7 @@ $defs:
         additional_error:
             properties:
                 type:
-                    const: ADDITIONAL_ERROR_MESSAGE
+                    const: ADDITIONAL_ERROR
                 error:
                     type: object
                     required:
@@ -152,28 +149,31 @@ $defs:
                         manufacturer_code:
                             type: integer
                         error:
-                            type: array
-                            items:
-                                type: integer
-                                description: |
-                                    byte array of length 4
+                            type: string
+                            description: |
+                                byte string of length 4
                         manufacturer_error:
                             type: array
                             items:
-                                type: integer
+                                type: string
                                 description: |
-                                    byte array
+                                    byte string
 
         non_displayable_vms:
             properties:
                 type:
                     const: NON_DISPLAYABLE_VMS
                 error:
-                    type: array
-                    items:
-                        type: integer
-                    description: |
-                        array of non-displayable vms sign codes
+                    type: object
+                    required:
+                        - codes
+                    properties:
+                        code:
+                            type: array
+                            items:
+                                type: integer
+                            description: |
+                                array of non-displayable vms sign codes
         defective_lamps:
             properties:
                 type:
@@ -214,75 +214,120 @@ $defs:
                 type:
                     const: AIR_TEMPERATURE
                 data:
-                    type: number
-                    description: |
-                        range [-30, 60] with resolution of 0.1
+                    type: object
+                    required:
+                        - value
+                    properties:
+                        value:
+                            type: number
+                            description: |
+                                range [-30, 60] with resolution of 0.1
         air_humidity:
             properties:
                 type:
-                    const: AIR_HUMIDITY
+                    const: RELATIVE_AIR_HUMIDITY
                 data:
-                    type: integer
-                    description: |
-                        range [10, 100]
+                    type: object
+                    required:
+                        - value
+                    properties:
+                        value:
+                            type: number
+                            description: |
+                                range [10, 100]
         wind_direction:
             properties:
                 type:
                     const: WIND_DIRECTION
                 data:
-                    type: integer
-                    description: |
-                        range [0, 359]
+                    type: object
+                    required:
+                        - value
+                    properties:
+                        value:
+                            type: integer
+                            description: |
+                                range [0, 359]
         peak_wind_direction:
             properties:
                 type:
                     const: PEAK_WIND_DIRECTION
                 data:
-                    type: integer
-                    description: |
-                        range [0, 359]
+                    type: object
+                    required:
+                        - value
+                    properties:
+                        value:
+                            type: integer
+                            description: |
+                                range [0, 359]
         average_wind_speed:
             properties:
                 type:
-                    const: AVERAGE_WIND_SPEED
+                    const: WIND_SPEED_AVERAGE
                 data:
-                    type: number
-                    description: |
-                        range [0, 60] with resolution of 0.1
+                    type: object
+                    required:
+                        - value
+                    properties:
+                        value:
+                            type: number
+                            description: |
+                                range [0, 60] with resolution of 0.1
         max_wind_speed:
             properties:
                 type:
                     const: MAX_WIND_SPEED
                 data:
-                    type: number
-                    description: |
-                        range [0, 60] with resolution of 0.1
+                    type: object
+                    required:
+                        - value
+                    properties:
+                        value:
+                            type: number
+                            description: |
+                                range [0, 60] with resolution of 0.1
         brightness:
             properties:
                 type:
                     const: BRIGHTNESS
                 data:
-                    type: integer
-                    description: |
-                        range [0, 60000]
+                    type: object
+                    required:
+                        - value
+                    properties:
+                        value:
+                            type: integer
+                            description: |
+                                range [0, 60000]
         melting_point:
             properties:
                 type:
                     const: MELTING_POINT
                 data:
-                    type: number
-                    description: |
-                        range [-30, 60] with resolution of 0.1
+                    type: object
+                    required:
+                        - value
+                    properties:
+                        value:
+                            type: number
+                            description: |
+                                range [-30, 60] with resolution of 0.1
         operating_mode:
             properties:
                 type:
                     const: OPERATING_MODE
                 data:
-                    type: integer
+                    type: object
+                    required:
+                        - mode
+                    properties:
+                        mode:
+                            type: integer
         sign_brightness:
             properties:
                 type:
-                    const: SIGN_BRIGHTNESS
+                    const: BRIGHTNESS
                 data:
                     type: object
                     required:
@@ -371,21 +416,41 @@ $defs:
                 type:
                     const: LUXMETER_INTENSITY
                 data:
-                    type: array
-                    items:
-                        type: integer
+                    type: object
+                    required:
+                        - intensities
+                    properties:
+                        intensities:
+                            type: array
+                            items:
+                                type: integer
         vms_configuration_version:
             properties:
                 type:
-                    const: VMS_CONFIGURATION_VERSION
+                    const: CONFIGURATION_VERSION
                 data:
-                    type: integer
+                    type: object
+                    required:
+                        - date
+                        - name
+                    properties:
+                        date:
+                            type: array
+                            items: integer
+                        name:
+                            type: array
+                            items: integer
         door_contact:
             properties:
                 type:
                     const: DOOR_CONTACT
                 data:
-                    type: integer
+                    type: object
+                    required:
+                        - open
+                    properties:
+                        open:
+                            type: boolean
         status_report:
             properties:
                 type:
@@ -400,7 +465,6 @@ $defs:
                             type: integer
                         manufacturer_code:
                             type: integer
-
         static_device_characteristics:
             properties:
                 type:

@@ -91,8 +91,12 @@ Available gateway events are:
         Source timestamp is dependent on the existence of TLS time.
         If TLS time is not available, source timestamp is ``None``.
 
+        The payload `session_id` is paired with TLS specific `job_number`
+        property, where two or more messages that have the same `job_number`
+        have the same `session_id`.
+
         The payload of these events is specified by:
-        ``hat-gateway://tls.yaml#/$defs/events/master/gateway/data``.
+        ``hat-gateway://tls.yaml#/$defs/events/master/gateway/error``.
 
     * .../remote_device/<device_address>/data/<function_group>/<dt_channel>
 
@@ -100,6 +104,10 @@ Available gateway events are:
 
         Source timestamp is dependent on the existence of TLS time.
         If TLS time is not available, source timestamp is ``None``.
+
+        The payload `session_id` is paired with TLS specific `job_number`
+        property, where two or more messages that have the same `job_number`
+        have the same `session_id`.
 
         The payload of these events is specified by:
         ``hat-gateway://tls.yaml#/$defs/events/master/gateway/data``.

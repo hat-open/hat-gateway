@@ -132,8 +132,7 @@ def encode_res_msg(function_group, identifier, dts, job_number=0, node=0):
 
 
 def decode_req_msg(data_bytes):
-    packet = tls.decode_packet(data_bytes)
-    general_msg = tls.decode_general_msg(packet.data)
+    general_msg = tls.decode_general_msg(data_bytes)
     assert len(general_msg.msgs) == 1
     return general_msg.msgs[0]
 
@@ -466,27 +465,27 @@ async def test_multiple_remote_devices(port, remotes_count):
     (fg3.DataType.AIR_TEMPERATURE,
      fg3.AirTemperatureData(value=21.5),
      'AIR_TEMPERATURE',
-     21.5),
+     {'value': 21.5}),
     (fg3.DataType.AIR_TEMPERATURE,
      fg3.AirTemperatureData(value=-12.3),
      'AIR_TEMPERATURE',
-     -12.3),
+     {'value': -12.3}),
     (fg3.DataType.RELATIVE_AIR_HUMIDITY,
      fg3.RelativeAirHumidityData(value=45),
-     'AIR_HUMIDITY',
-     45),
+     'RELATIVE_AIR_HUMIDITY',
+     {'value': 45}),
     (fg3.DataType.WIND_DIRECTION,
      fg3.WindDirectionData(value=270),
      'WIND_DIRECTION',
-     270),
+     {'value': 270}),
     (fg3.DataType.WIND_SPEED_AVERAGE,
      fg3.WindSpeedAverageData(value=3.4),
-     'AVERAGE_WIND_SPEED',
-     3.4),
+     'WIND_SPEED_AVERAGE',
+     {'value': 3.4}),
     (fg3.DataType.BRIGHTNESS,
      fg3.BrightnessData(value=1000),
      'BRIGHTNESS',
-     1000),
+     {'value': 1000}),
 ])
 async def test_data(port, dt_type, dt_data, event_data_type, event_data):
     address = 1
@@ -565,9 +564,9 @@ async def test_data_multiple_dts(port):
     events = sorted(events, key=lambda i: i.type)
 
     assert_data_event(events[0], address, function_group, 1,
-                      'AIR_TEMPERATURE', 21.5)
+                      'AIR_TEMPERATURE', {'value': 21.5})
     assert_data_event(events[1], address, function_group, 2,
-                      'AIR_HUMIDITY', 45)
+                      'RELATIVE_AIR_HUMIDITY', {'value': 45})
 
     assert event_queue.empty()
 
@@ -583,7 +582,7 @@ async def test_data_multiple_dts(port):
                    cm_error=False,
                    projection_error=True,
                    passive=False),
-     'ERROR_MESSAGE',
+     'ERROR',
      {'manufacturer_code': 7,
       'ioc_error': True,
       'cm_error': False,
@@ -593,10 +592,10 @@ async def test_data_multiple_dts(port):
      fg3.AdditionalErrorData(manufacturer_code=7,
                              error=b'\x01\x02\x03\x04',
                              manufacturer_error=b'\x05\x06'),
-     'ADDITIONAL_ERROR_MESSAGE',
+     'ADDITIONAL_ERROR',
      {'manufacturer_code': 7,
-      'error': [1, 2, 3, 4],
-      'manufacturer_error': [5, 6]}),
+      'error': b'\x01\x02\x03\x04',
+      'manufacturer_error': b'\x05\x06'}),
 ])
 async def test_error(port, dt_type, dt_data, event_error_type, event_error):
     address = 1
