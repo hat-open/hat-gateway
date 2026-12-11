@@ -6,16 +6,12 @@ import logging
 
 from hat import aio
 from hat.drivers import net
-from hat.drivers.tls import l1
-from hat.drivers.tls import l2
-from hat.drivers.tls import l3
-from hat.drivers.tls import l4
+from hat.drivers import tls
 from hat.drivers.tls import fg3
 from hat.drivers.tls import fg4
 from hat.drivers.tls import fg6
 from hat.drivers.tls import fg7
 from hat.drivers.tls import fg254
-from hat.drivers.tls.l4 import encoder as l4_encoder
 from hat.drivers.tls.tg import fg3 as fg3_tg
 from hat.drivers.tls.tg import fg4_v1 as fg4_tg
 from hat.drivers.tls.tg import fg7 as fg7_tg
@@ -102,16 +98,17 @@ class TlsMasterDevice(common.Device):
 
         async def cleanup():
             with contextlib.suppress(ConnectionError):
-                await self._register_status('DISCONNECTED')
+                await self._set_status('DISCONNECTED')
 
             if self._endpoint:
                 self._endpoint.close()
 
-        async def on_connect(link: l1.Link):
+        async def on_connect(link: tls.Link):
             try:
-                self._link = l2.MasterLink(link)
+                await self._set_status('CONNECTING')
+                self._link = tls.MasterLink(link)
 
-                await self._register_status('CONNECTED')
+                await self._set_status('CONNECTED')
 
                 for address, enabled in self._remote_enabled.items():
                     if enabled:
@@ -126,8 +123,8 @@ class TlsMasterDevice(common.Device):
         try:
             while True:
                 try:
-                    await self._register_status('CONNECTING')
-                    self._endpoint = await l1.create_net_client_endpoint(
+                    await self._set_status('CONNECTING')
+                    self._endpoint = await tls.create_net_client_endpoint(
                             on_connect,
                             net.TcpAddress(self._conf['host'],
                                            self._conf['port']),
@@ -137,7 +134,7 @@ class TlsMasterDevice(common.Device):
                 except Exception as e:
                     self._log.warning('net client endpoint failed to '
                                       'create: %s', e, exc_info=e)
-                    await self._register_status('DISCONNECTED')
+                    await self._set_status('DISCONNECTED')
                     await asyncio.sleep(self._conf['reconnect_delay'])
                     continue
 
@@ -154,7 +151,7 @@ class TlsMasterDevice(common.Device):
 
         async def cleanup():
             with contextlib.suppress(ConnectionError):
-                await self._register_remote_status('DISCONNECTED', address)
+                await self._set_remote_status('DISCONNECTED', address)
 
             conn = self._conns.pop(address, None)
             if conn:
@@ -162,7 +159,7 @@ class TlsMasterDevice(common.Device):
 
         try:
             while True:
-                await self._register_remote_status('CONNECTING', address)
+                await self._set_remote_status('CONNECTING', address)
 
                 try:
                     self._conns[address] = await self._link.open_connection(
@@ -171,15 +168,15 @@ class TlsMasterDevice(common.Device):
                 except Exception as e:
                     self._log.warning('link master (link) failed to '
                                       'create: %s', e, exc_info=e)
-                    await self._register_remote_status('DISCONNECTED', address)
+                    await self._set_remote_status('DISCONNECTED', address)
                     await asyncio.sleep(self._conf['reconnect_delay'])
                     continue
 
-                await self._register_remote_status('CONNECTED', address)
+                await self._set_remote_status('CONNECTED', address)
                 group.spawn(self._receive_loop, address)
 
                 await self._conns[address].wait_closed()
-                await self._register_remote_status('DISCONNECTED', address)
+                await self._set_remote_status('DISCONNECTED', address)
                 self._conns.pop(address)
 
         except Exception as e:
@@ -199,14 +196,14 @@ class TlsMasterDevice(common.Device):
                     self._log.debug('test msg: %s', data)
                     continue
 
-                res = l4.decode_general_msg(
-                        l3.decode_packet(data).data)
+                res = tls.decode_general_msg(
+                        tls.decode_packet(data).data)
 
                 for msg in res.msgs:
                     await self._process_slave_message(msg, address)
         except ConnectionError as e:
             self._log.error('receive loop error: %s', e, exc_info=e)
-            await self._register_remote_status('DISCONNECTED', address)
+            await self._set_remote_status('DISCONNECTED', address)
             await self._conns[address].async_close()
 
     async def _process_system_event(self, address, event):
@@ -220,7 +217,7 @@ class TlsMasterDevice(common.Device):
             raise Exception('unsupported system event type')
 
     async def _process_slave_message(self,
-                                     msg: l4.ResMsg | None,
+                                     msg: tls.ResMsg | None,
                                      address: int) -> None:
         if msg is None:
             return
@@ -248,7 +245,7 @@ class TlsMasterDevice(common.Device):
             await self._process_other(msg, session_id, address)
 
     async def _process_fg3(self,
-                           dts: Collection[l4.DT],
+                           dts: Collection[tls.DT],
                            session_id: int,
                            address: int) -> None:
         timestamp = None
@@ -298,8 +295,8 @@ class TlsMasterDevice(common.Device):
                         fg=3,
                         dt_type=data_type.name,
                         dt=dt.channel,
-                        data={'acquisition_preiod_length': data.acquisition_period_length, # NOQA
-                              'transmission_procedure': fg3.TransmissionProcedure(data.transmission_procedure).value}, # NOQA
+                        data={'acquisition_period_length': data.acquisition_period_length, # NOQA
+                              'transmission_procedure': data.transmission_procedure.name}, # NOQA
                         session_id=session_id,
                         time=timestamp,
                         address=address)
@@ -409,18 +406,18 @@ class TlsMasterDevice(common.Device):
                         address=address)
                 continue
 
-            self._mlog.debug('Got unsupported dt on fg3')
+            self._log.debug('Got unsupported dt on fg3')
             await self._register_data(
                     fg=3,
                     dt_type='OTHER',
                     dt=dt.channel,
-                    data=dt.data,
+                    data=dt.data.hex(),
                     session_id=session_id,
                     time=None,
                     address=address)
 
     async def _process_fg4(self,
-                           dts: Collection[l4.DT],
+                           dts: Collection[tls.DT],
                            session_id: int,
                            address: int) -> None:
         timestamp = None
@@ -503,10 +500,10 @@ class TlsMasterDevice(common.Device):
                 timestamp = fg4.decode(data_type, dt.data)
                 continue
 
-            data_type = fg4.DataType.TIMESTAMP_WITH_SEQUENCE_NUMBER
+            data_type = fg4.DataType.TIME_STAMP_WITH_SEQUENCE_NUMBER
             if dt.type == data_type.value:
                 timestamp = fg4.decode(
-                        fg4.DataType.TIMESTAMP_WITH_SEQUENCE_NUMBER,
+                        fg4.DataType.TIME_STAMP_WITH_SEQUENCE_NUMBER,
                         dt.data)
                 continue
 
@@ -532,10 +529,10 @@ class TlsMasterDevice(common.Device):
                         fg=4,
                         dt_type=data_type.name,
                         dt=dt.channel,
-                        data={'display_principle': fg4.DisplayPrinciple(data.display_principle).name, # NOQA
+                        data={'display_principle': data.display_principle.name,
                               'setting_code': data.setting_code,
                               'function': {
-                                  'type': fg4.FunctionType(data.function).name, # NOQA
+                                  'type': data.function.type.name,
                                   'status_error': data.function.status_error,
                                   'status_not_terminated': data.function.status_not_terminated, # NOQA
                                   'indication_time': data.function.indication_time}, # NOQA
@@ -562,7 +559,7 @@ class TlsMasterDevice(common.Device):
                 continue
 
             if dt.type == 194:
-                self._mlog.debug(f'Got dt of type 194: {dt}')
+                self._log.debug(f'Got dt of type 194: {dt}')
                 continue
 
             data_type = fg4_tg.DataType.PICTURE_SEQUENCE
@@ -572,8 +569,11 @@ class TlsMasterDevice(common.Device):
                         fg=4,
                         dt_type=data_type.name,
                         dt=dt.channel,
-                        data={'picture': data.picture,
-                              'duration': data.duration},
+                        data={'intensity': data.intensity,
+                              'on': data.on,
+                              'sequence': [{'picture': i.picture,
+                                            'duration': i.duration}
+                                           for i in data.sequence]},
                         session_id=session_id,
                         time=timestamp,
                         address=address)
@@ -606,18 +606,18 @@ class TlsMasterDevice(common.Device):
                         address=address)
                 continue
 
-            self._mlog.debug('Got unsupported dt on fg4')
+            self._log.debug('Got unsupported dt on fg4')
             await self._register_data(
                     fg=4,
                     dt_type='OTHER',
                     dt=dt.channel,
-                    data=dt.data,
+                    data=dt.data.hex(),
                     session_id=session_id,
                     time=None,
                     address=address)
 
     async def _process_fg6(self,
-                           dts: Collection[l4.DT],
+                           dts: Collection[tls.DT],
                            session_id: int,
                            address: int) -> None:
         timestamp = None
@@ -681,8 +681,8 @@ class TlsMasterDevice(common.Device):
                         fg=6,
                         dt_type=data_type.name,
                         dt=dt.channel,
-                        data={'acquisition_period_seconds': data.acquisition_period_seconds, # NOQA
-                              'transmission_procedure': data.transmission_procedure}, # NOQA
+                        data={'acquisition_period_length': data.acquisition_period_length, # NOQA
+                              'transmission_procedure': data.transmission_procedure.name}, # NOQA
                         session_id=session_id,
                         time=timestamp,
                         address=address)
@@ -702,21 +702,21 @@ class TlsMasterDevice(common.Device):
                 continue
 
             if dt.type == 255:
-                self._mlog.debug(f'Got dt of type 255: {dt}')
+                self._log.debug(f'Got dt of type 255: {dt}')
                 continue
 
-            self._mlog.debug('Got unsupported dt on fg6')
+            self._log.debug('Got unsupported dt on fg6')
             await self._register_data(
                     fg=6,
                     dt_type='OTHER',
                     dt=dt.channel,
-                    data=dt.data,
+                    data=dt.data.hex(),
                     session_id=session_id,
                     time=None,
                     address=address)
 
     async def _process_fg7(self,
-                           dts: Collection[l4.DT],
+                           dts: Collection[tls.DT],
                            session_id: int,
                            address: int) -> None:
         timestamp = None
@@ -773,18 +773,18 @@ class TlsMasterDevice(common.Device):
                         address=address)
                 continue
 
-            self._mlog.debug('Got unsupported dt on fg7')
+            self._log.debug('Got unsupported dt on fg7')
             await self._register_data(
                     fg=7,
                     dt_type='OTHER',
                     dt=dt.channel,
-                    data=dt.data,
+                    data=dt.data.hex(),
                     session_id=session_id,
                     time=None,
                     address=address)
 
     async def _process_fg10(self,
-                            dts: Collection[l4.DT],
+                            dts: Collection[tls.DT],
                             session_id: int,
                             address: int) -> None:
         timestamp = None
@@ -794,7 +794,7 @@ class TlsMasterDevice(common.Device):
             if dt.type == data_type.value:
                 data = fg10_tg.decode(data_type, dt.data)
                 await self._register_error(
-                        fg=6,
+                        fg=10,
                         dt_type=data_type.name,
                         dt=dt.channel,
                         error={'manufacturer_code': data.manufacturer_code,
@@ -807,17 +807,18 @@ class TlsMasterDevice(common.Device):
                         address=address)
                 continue
 
-            data_type = fg10_tg.DataType.TIME_STAMP
-            if dt.type == data_type.value:
-                data = fg10_tg.decode(data_type, dt.data)
-                continue
-
-            self._mlog.debug('Got unsupported dt on fg10')
-            await self._register_data(10, 'OTHER', dt.channel, dt.data,
-                                      session_id, None, address)
+            self._log.debug('Got unsupported dt on fg10')
+            await self._register_data(
+                    fg=10,
+                    dt_type='OTHER',
+                    dt=dt.channel,
+                    data=dt.data.hex(),
+                    session_id=session_id,
+                    time=None,
+                    address=address)
 
     async def _process_fg254(self,
-                             dts: Collection[l4.DT],
+                             dts: Collection[tls.DT],
                              session_id: int,
                              address: int) -> None:
         timestamp = None
@@ -827,7 +828,7 @@ class TlsMasterDevice(common.Device):
             if dt.type == data_type.value:
                 data = fg254.decode(data_type, dt.data)
                 await self._register_error(
-                        fg=6,
+                        fg=254,
                         dt_type=data_type.name,
                         dt=dt.channel,
                         error={'manufacturer_code': data.manufacturer_code,
@@ -840,7 +841,7 @@ class TlsMasterDevice(common.Device):
                         address=address)
                 continue
 
-            data_type = fg254.DataType.TIME_SNYCHRONISATION
+            data_type = fg254.DataType.TIME_SYNCHRONISATION
             if dt.type == data_type.value:
                 data = fg254.decode(data_type, dt.data)
                 await self._register_data(
@@ -867,24 +868,23 @@ class TlsMasterDevice(common.Device):
                     dt_type=data_type.name,
                     dt=dt.channel,
                     data={'manufacturer_code': data.manufacturer_code,
-                          'device_identification': data.device_identification},
+                          'device_identification': data.device_identification.hex()}, # NOQA
                     session_id=session_id,
                     time=None,
                     address=address)
                 continue
 
-            self._mlog.debug('Got unsupported dt on fg254')
+            self._log.debug('Got unsupported dt on fg254')
             await self._register_data(
                 fg=254,
                 dt_type='OTHER',
                 dt=dt.channel,
-                data=dt.data,
+                data=dt.data.hex(),
                 session_id=session_id,
                 time=None,
                 address=address)
 
-    async def _process_other(self, msg, job_number, address):
-        session_id = self._job_mappings.get(job_number)
+    async def _process_other(self, msg, session_id, address):
 
         for dt in msg.dts:
             self._log.debug('received message for unknown FG:\n'
@@ -894,9 +894,9 @@ class TlsMasterDevice(common.Device):
                             f'data: {dt.data}\n')
             await self._register_data(
                     fg=msg.function_group,
-                    dt_type=dt.type,
+                    dt_type='OTHER',
                     dt=dt.channel,
-                    data=dt.data,
+                    data=dt.data.hex(),
                     session_id=session_id,
                     time=None,
                     address=address)
@@ -932,7 +932,7 @@ class TlsMasterDevice(common.Device):
         command_msg = None
 
         if data_type == 'TIME_SYNCHRONISATION':
-            identifier = l4.ReqIdentifier.STATUS_MESSAGE
+            identifier = tls.ReqIdentifier.STATUS_MESSAGE
             data = fg254.TimeSynchronisationData(
                         summer_time=command['summer_time'],
                         hour=command['hour'],
@@ -943,7 +943,7 @@ class TlsMasterDevice(common.Device):
                         year=command['year'],
                         day_of_week=command['day_of_week'])
             if fg == 254:
-                dt = l4.DT(
+                dt = tls.DT(
                     channel=dt,
                     type=fg254.DataType.TIME_SYNCHRONISATION.value,
                     data=fg254.encode(data))
@@ -952,9 +952,9 @@ class TlsMasterDevice(common.Device):
                 raise ValueError('unsupported FG for the given command')
 
         elif data_type == 'STATIC_DEVICE_CHARACTERISTICS':
-            identifier = l4.ReqIdentifier.RETRIEVAL_PARAMETER
+            identifier = tls.ReqIdentifier.RETRIEVAL_PARAMETER
             if fg == 254:
-                dt = l4.DT(
+                dt = tls.DT(
                     channel=dt,
                     type=fg254.DataType.STATIC_DEVICE_CHARACTERISTICS.value,
                     data=b'')
@@ -963,23 +963,22 @@ class TlsMasterDevice(common.Device):
                 raise ValueError('unsupported FG for the given command')
 
         elif data_type == 'OPERATING_PARAMETERS':
-            identifier = l4.ReqIdentifier.PARAMETER_ASSIGNMENT
+            identifier = tls.ReqIdentifier.PARAMETER_ASSIGNMENT
             if fg == 3:
                 data = fg3.OperatingParametersData(
-                            acquisition_period_length=command['acquisition_period_seconds'], # NOQA
-                            transmission_procedure=fg3.TransmissionProcedure(command['transmission_procedure'])) # NOQA
-                dt = l4.DT(
+                            acquisition_period_length=command['acquisition_period_length'], # NOQA
+                            transmission_procedure=fg3.TransmissionProcedure[command['transmission_procedure']]) # NOQA
+                dt = tls.DT(
                     channel=dt,
                     type=fg3.DataType.OPERATING_PARAMETERS.value,
                     data=fg3.encode(data))
 
             elif fg == 6:
                 data = fg6.OperatingParametersData(
-                        acquisition_period_seconds=command[
-                            'acquisition_period_seconds'],
-                        transmission_procedure=command[
-                            'transmission_procedure'])
-                dt = l4.DT(
+                        acquisition_period_length=command[
+                            'acquisition_period_length'],
+                        transmission_procedure=fg6.TransmissionProcedure[command['transmission_procedure']]) # NOQA
+                dt = tls.DT(
                     channel=dt,
                     type=fg6.DataType.OPERATING_PARAMETERS.value,
                     data=fg6.encode(data))
@@ -990,7 +989,7 @@ class TlsMasterDevice(common.Device):
                             'local_automatics_enabled'],
                         local_automatics_parameters=command[
                             'local_automatics_parameters'])
-                dt = l4.DT(
+                dt = tls.DT(
                     channel=dt,
                     type=fg10_tg.DataType.OPERATING_PARAMETERS.value,
                     data=fg10_tg.encode(data))
@@ -999,7 +998,7 @@ class TlsMasterDevice(common.Device):
                 raise ValueError('unsupported FG for the given command')
 
         elif data_type == 'SETTING_STATUS':
-            identifier = l4.ReqIdentifier.COMMAND
+            identifier = tls.ReqIdentifier.COMMAND
             if fg == 4:
                 function = command['function']
                 data = fg4.SettingStatusData(
@@ -1013,7 +1012,7 @@ class TlsMasterDevice(common.Device):
                                 'status_not_terminated'],
                             indication_time=function['indication_time']),
                         component_statuses=command['component_statuses'])
-                dt = l4.DT(
+                dt = tls.DT(
                     channel=dt,
                     type=fg4.DataType.SETTING_STATUS.value,
                     data=fg4.encode(data))
@@ -1024,14 +1023,14 @@ class TlsMasterDevice(common.Device):
         else:
             raise ValueError('unsupported command')
 
-        command_msg = l4.ReqMsg(
+        command_msg = tls.ReqMsg(
                 function_group=fg,
                 identifier=identifier,
                 job_number=self._get_job_number(session_id),
                 dts=[dt])
-        general_msg = l4.GeneralMsg(node=address,
-                                    msgs=[command_msg])
-        await conn.send(l4_encoder.encode_general_msg(general_msg))
+        general_msg = tls.GeneralMsg(node=address,
+                                     msgs=[command_msg])
+        await conn.send(self._encode_message(general_msg))
 
     async def _register_data(self, fg, dt_type, dt, data, session_id, time,
                              address):
@@ -1059,10 +1058,23 @@ class TlsMasterDevice(common.Device):
 
         await self._eventer_client.register([event])
 
-    async def _register_status(self, status):
+    async def _set_status(self, status):
         if self._status == status:
             return
 
+        await self._register_status(status)
+
+        self._status = status
+
+    async def _set_remote_status(self, status, address):
+        if self._remote_status[address] == status:
+            return
+
+        await self._register_remote_status(status, address)
+
+        self._remote_status[address] = status
+
+    async def _register_status(self, status):
         event = hat.event.common.RegisterEvent(
                 type=(*self._event_type_prefix, 'gateway', 'status'),
                 source_timestamp=None,
@@ -1070,12 +1082,7 @@ class TlsMasterDevice(common.Device):
 
         await self._eventer_client.register([event])
 
-        self._status = status
-
     async def _register_remote_status(self, status, address):
-        if self._remote_status[address] == status:
-            return
-
         event = hat.event.common.RegisterEvent(
                 type=(*self._event_type_prefix, 'gateway', 'remote_device',
                       f'{address}', 'status'),
@@ -1083,8 +1090,6 @@ class TlsMasterDevice(common.Device):
                 payload=hat.event.common.EventPayloadJson(status))
 
         await self._eventer_client.register([event])
-
-        self._remote_status['address'] = status
 
     def _enable_remote(self, address):
         remote_group = self._remote_groups.get(address)
@@ -1104,7 +1109,7 @@ class TlsMasterDevice(common.Device):
         next_job_number = None
 
         if self._next_job_number > 255:
-            self._next_job_number = 1
+            self._next_job_number = 2
             next_job_number = 1
         else:
             next_job_number = self._next_job_number
@@ -1113,6 +1118,13 @@ class TlsMasterDevice(common.Device):
         self._job_mappings[next_job_number] = new_session_id
 
         return next_job_number
+
+    def _encode_message(self, message):
+        packet = tls.Packet(priority=tls.Priority.CLASS_1,
+                            pointer=0,
+                            addresses=[(self._conf['address'], message.node)],
+                            data=tls.encode_general_msg(message))
+        return tls.encode_packet(packet)
 
 
 info: common.DeviceInfo = common.DeviceInfo(

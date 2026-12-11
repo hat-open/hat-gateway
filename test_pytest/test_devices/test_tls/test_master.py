@@ -11,6 +11,7 @@ from hat.drivers import net
 from hat.drivers import tls
 from hat.drivers.tls import fg3
 from hat.drivers.tls import fg4
+from hat.drivers.tls import fg6
 from hat.drivers.tls import fg254
 import hat.event.common
 
@@ -68,6 +69,7 @@ def port():
 
 
 def get_conf(port,
+             address = 201,
              remote_addresses=[],
              response_timeout=0.1,
              status_delay=1,
@@ -77,6 +79,7 @@ def get_conf(port,
         'name': '',
         'host': '127.0.0.1',
         'port': port,
+        'address': address,
         'reconnect_delay': reconnect_delay,
         'remote_devices': [{'address': address,
                             'response_timeout': response_timeout,
@@ -132,7 +135,8 @@ def encode_res_msg(function_group, identifier, dts, job_number=0, node=0):
 
 
 def decode_req_msg(data_bytes):
-    general_msg = tls.decode_general_msg(data_bytes)
+    packet = tls.decode_packet(data_bytes)
+    general_msg = tls.decode_general_msg(packet.data)
     assert len(general_msg.msgs) == 1
     return general_msg.msgs[0]
 
@@ -461,35 +465,95 @@ async def test_multiple_remote_devices(port, remotes_count):
     await eventer_client.async_close()
 
 
-@pytest.mark.parametrize('dt_type, dt_data, event_data_type, event_data', [
-    (fg3.DataType.AIR_TEMPERATURE,
-     fg3.AirTemperatureData(value=21.5),
-     'AIR_TEMPERATURE',
-     {'value': 21.5}),
-    (fg3.DataType.AIR_TEMPERATURE,
-     fg3.AirTemperatureData(value=-12.3),
-     'AIR_TEMPERATURE',
-     {'value': -12.3}),
-    (fg3.DataType.RELATIVE_AIR_HUMIDITY,
-     fg3.RelativeAirHumidityData(value=45),
-     'RELATIVE_AIR_HUMIDITY',
-     {'value': 45}),
-    (fg3.DataType.WIND_DIRECTION,
-     fg3.WindDirectionData(value=270),
-     'WIND_DIRECTION',
-     {'value': 270}),
-    (fg3.DataType.WIND_SPEED_AVERAGE,
-     fg3.WindSpeedAverageData(value=3.4),
-     'WIND_SPEED_AVERAGE',
-     {'value': 3.4}),
-    (fg3.DataType.BRIGHTNESS,
-     fg3.BrightnessData(value=1000),
-     'BRIGHTNESS',
-     {'value': 1000}),
-])
-async def test_data(port, dt_type, dt_data, event_data_type, event_data):
+@pytest.mark.parametrize(
+    ('function_group, encoder, dt_type, dt_data, '
+     'event_data_type, event_data'), [
+        (3,
+         fg3.encode,
+         fg3.DataType.AIR_TEMPERATURE,
+         fg3.AirTemperatureData(value=21.5),
+         'AIR_TEMPERATURE',
+         {'value': 21.5}),
+        (3,
+         fg3.encode,
+         fg3.DataType.AIR_TEMPERATURE,
+         fg3.AirTemperatureData(value=-12.3),
+         'AIR_TEMPERATURE',
+         {'value': -12.3}),
+        (3,
+         fg3.encode,
+         fg3.DataType.RELATIVE_AIR_HUMIDITY,
+         fg3.RelativeAirHumidityData(value=45),
+         'RELATIVE_AIR_HUMIDITY',
+         {'value': 45}),
+        (3,
+         fg3.encode,
+         fg3.DataType.WIND_DIRECTION,
+         fg3.WindDirectionData(value=270),
+         'WIND_DIRECTION',
+         {'value': 270}),
+        (3,
+         fg3.encode,
+         fg3.DataType.WIND_SPEED_AVERAGE,
+         fg3.WindSpeedAverageData(value=3.4),
+         'WIND_SPEED_AVERAGE',
+         {'value': 3.4}),
+        (3,
+         fg3.encode,
+         fg3.DataType.BRIGHTNESS,
+         fg3.BrightnessData(value=1000),
+         'BRIGHTNESS',
+         {'value': 1000}),
+        (3,
+         fg3.encode,
+         fg3.DataType.OPERATING_PARAMETERS,
+         fg3.OperatingParametersData(
+             acquisition_period_length=60,
+             transmission_procedure=fg3.TransmissionProcedure.REQUEST),
+         'OPERATING_PARAMETERS',
+         {'acquisition_period_length': 60,
+          'transmission_procedure': 'REQUEST'}),
+        (4,
+         fg4.encode,
+         fg4.DataType.SETTING_STATUS,
+         fg4.SettingStatusData(display_principle=fg4.DisplayPrinciple.C,
+                               setting_code=1,
+                               function=fg4.Function(
+                                   type=fg4.FunctionType.OFF,
+                                   status_error=True,
+                                   status_not_terminated=True,
+                                   indication_time=1),
+                               component_statuses=[1, 2]),
+         'SETTING_STATUS',
+         {'display_principle': 'C',
+          'setting_code': 1,
+          'function': {'type': 'OFF',
+                       'status_error': True,
+                       'status_not_terminated': True,
+                       'indication_time': 1},
+          'component_statuses': [1, 2]}),
+        (6,
+         fg6.encode,
+         fg6.DataType.OPERATING_PARAMETERS,
+         fg6.OperatingParametersData(
+             acquisition_period_length=60,
+             transmission_procedure=fg6.TransmissionProcedure.ON_CHANGE),
+         'OPERATING_PARAMETERS',
+         {'acquisition_period_length': 60,
+          'transmission_procedure': 'ON_CHANGE'}),
+         (254,
+          fg254.encode,
+          fg254.DataType.STATIC_DEVICE_CHARACTERISTICS,
+          fg254.StaticDeviceCharacteristicsData(
+              manufacturer_code=42,
+              device_identification=b'SomeSign2026'),
+          'STATIC_DEVICE_CHARACTERISTICS',
+          {'manufacturer_code': 42,
+           'device_identification': '536f6d655369676e32303236'}),
+    ])
+async def test_data(port, encoder, function_group, dt_type, dt_data,
+                    event_data_type, event_data):
     address = 1
-    function_group = 3
     dt_channel = 5
 
     event_queue = aio.Queue()
@@ -512,7 +576,7 @@ async def test_data(port, dt_type, dt_data, event_data_type, event_data):
 
     dt = tls.DT(channel=dt_channel,
                 type=dt_type.value,
-                data=fg3.encode(dt_data))
+                data=encoder(dt_data))
     await conn.send(encode_res_msg(function_group=function_group,
                                    identifier=tls.ResIdentifier.RESULT_MESSAGE,
                                    dts=[dt]))
@@ -666,8 +730,8 @@ async def test_error(port, dt_type, dt_data, event_error_type, event_error):
          b''),
         (3,
          'OPERATING_PARAMETERS',
-         {'acquisition_period_seconds': 60,
-          'transmission_procedure': 1},
+         {'acquisition_period_length': 60,
+          'transmission_procedure': 'PERIODIC'},
          fg3.DataType.OPERATING_PARAMETERS,
          fg3.encode(fg3.OperatingParametersData(
              acquisition_period_length=60,

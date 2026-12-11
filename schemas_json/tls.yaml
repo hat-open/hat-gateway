@@ -5,16 +5,24 @@ $defs:
         type: object
         required:
             - name
+            - host
             - port
             - reconnect_delay
+            - address
             - remote_devices
         properties:
             name:
+                type: string
+            host:
                 type: string
             port:
                 type: integer
             reconnect_delay:
                 type: number
+            address:
+                type: integer
+                description: |
+                    range [200, 209]
             remote_devices:
                 type: array
                 items:
@@ -158,7 +166,6 @@ $defs:
                                 type: string
                                 description: |
                                     byte string
-
         non_displayable_vms:
             properties:
                 type:
@@ -209,6 +216,7 @@ $defs:
                             enum:
                                 - REQUEST
                                 - PERIODIC
+                                - ON_CHANGE
         air_temperature:
             properties:
                 type:
@@ -436,10 +444,12 @@ $defs:
                     properties:
                         date:
                             type: array
-                            items: integer
+                            items:
+                                type: integer
                         name:
                             type: array
-                            items: integer
+                            items:
+                                type: integer
         door_contact:
             properties:
                 type:
@@ -478,9 +488,7 @@ $defs:
                         manufacturer_code:
                             type: integer
                         device_identification:
-                            type: array
-                            items:
-                                type: integer
+                            type: string
         other:
             properties:
                 type:
@@ -534,13 +542,18 @@ $defs:
                     oneOf:
                         - type: object
                           required:
-                              - acquisition_period_seconds
+                              - acquisition_period_length
                               - transmission_procedure
                           properties:
-                              acquisition_period_seconds:
+                              acquisition_period_length:
                                   type: integer
                               transmission_procedure:
-                                  type: integer
+                                  enum:
+                                      - REQUEST
+                                      - PERIODIC
+                                      - ON_CHANGE
+                                  description: |
+                                      ON_CHANGE is available only for FG6
                         - type: object
                           required:
                               - local_automatics_enabled
